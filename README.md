@@ -2,7 +2,7 @@
 
 **Course:** EE-5102 / CS-6304, Advanced Topics in Machine Learning, Fall 2026  
 **Author:** Muhammad Tayyab Tahir Qureshi (25280024)  
-**Report:** [`report/main.pdf`](report/main.pdf)
+**Report:** [`report/25280024_ATML-PA4.pdf`](report/25280024_ATML-PA4.pdf)
 
 This repository holds the code, run configurations and saved results for Programming Assignment 4. The three tasks are independent experiments on Qwen2.5 checkpoints, all run on a single Tesla T4 (Kaggle) in FP16.
 
@@ -102,6 +102,7 @@ python report/scripts/task1_figures.py
 python report/scripts/task2_figures.py
 python report/scripts/task3_figures.py
 cd report && pdflatex main && pdflatex main && pdflatex main   # bibliography is inline, no bibtex
+cp main.pdf 25280024_ATML-PA4.pdf   # submitted file name
 ```
 
 The scripts read `taskN/results_export/` by default; set `PA4_T1_RESULTS`, `PA4_T2_RESULTS` or `PA4_T3_RESULTS` to point them at a fresh run instead.
