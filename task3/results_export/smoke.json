@@ -1,0 +1,58 @@
+{
+  "cache": {
+    "cache_length": 44,
+    "draft_kv_max_abs": 0.125,
+    "generated_tokens": 2,
+    "length_ok": true,
+    "next_logit_max_abs": 0.0546875,
+    "rounds": 2,
+    "rounds_with_bonus": 0,
+    "rounds_with_rejection": 1,
+    "target_kv_max_abs": 0.0625
+  },
+  "draft": "Qwen/Qwen2.5-0.5B-Instruct",
+  "fp16_diagnostic": {
+    "cache": {
+      "cache_length": 44,
+      "draft_kv_max_abs": 0.125,
+      "generated_tokens": 2,
+      "length_ok": true,
+      "next_logit_max_abs": 0.0546875,
+      "rounds": 2,
+      "rounds_with_bonus": 0,
+      "rounds_with_rejection": 1,
+      "target_kv_max_abs": 0.0625
+    },
+    "split_prefill_max_abs": 0.203125
+  },
+  "fp32": {
+    "cache": {
+      "cache_length": 44,
+      "draft_kv_max_abs": 3.24249267578125e-05,
+      "generated_tokens": 2,
+      "length_ok": true,
+      "next_logit_max_abs": 0.0002143383026123047,
+      "rounds": 2,
+      "rounds_with_bonus": 0,
+      "rounds_with_rejection": 1,
+      "target_kv_max_abs": 2.6702880859375e-05
+    },
+    "split_prefill_max_abs": 0.00032520294189453125
+  },
+  "fp32_gate": 0.001,
+  "fp32_gate_failures": [],
+  "passed": true,
+  "revisions": {
+    "Qwen/Qwen2.5-0.5B-Instruct": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "Qwen/Qwen2.5-1.5B-Instruct": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306"
+  },
+  "split_prefill_max_abs": 0.203125,
+  "target": "Qwen/Qwen2.5-1.5B-Instruct",
+  "token_id_prompts": [
+    "Example 123",
+    "Hello there",
+    "A complicated example with \u03c0",
+    "What is 2+2?",
+    "Return only the month."
+  ]
+}
