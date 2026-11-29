@@ -1,0 +1,32 @@
+{
+  "adapter_dir": "/kaggle/working/ATML-PA4/checkpoints/task3/off_policy/seed6304/adapter",
+  "argmax_agreement": 0.9970059880239521,
+  "load_s": 2.1274881170011213,
+  "max_abs_logit_error": 0.17578125,
+  "max_abs_probability_error": 0.008160173892974854,
+  "mean_abs_logit_error": 0.008434085530251234,
+  "merge_cost_s": 3.6066064390015526,
+  "merge_s": 0.04839465400073095,
+  "n_positions": 334,
+  "probe_prompts": [
+    "Example 123",
+    "Hello there",
+    "A complicated example with \u03c0",
+    "What is 2+2?",
+    "Return only the month.",
+    "Natalia sold clips to 48 of her friends in April, and then she sold half as many clips in May. How many clips did Natalia sell altogether in April and May?",
+    "Read this report date: May 25, 2020. Return only the month.",
+    "Shipping label: destination code PK, serial 253. Output the destination code."
+  ],
+  "probe_tokens": [
+    34,
+    31,
+    34,
+    36,
+    34,
+    68,
+    50,
+    47
+  ],
+  "save_s": 1.4307236679997004
+}

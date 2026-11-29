@@ -1,0 +1,99 @@
+{
+  "bank_file": "/kaggle/working/pa4-data/data/prefix_banks/prefix_banks_locked.jsonl.gz",
+  "course_function": "atml-pa4-datasets@6a0a9ec9da7ef3d313ee3036cfec493886723644 scripts/setup_data.py prefix_banks()",
+  "deviation": "The course script calls model.generate(..., generator=gen); the pinned transformers 4.57.1 rejects the generator kwarg (ValueError: model_kwargs are not used by the model: ['generator']). generate's internal sampler is replaced by an equivalent explicit KV-cached loop: float32 next-token logits, the model generation_config's logits processors that generate would apply with temperature=1, top_p=1, top_k=0 (here only the repetition penalty), softmax, torch.multinomial(probs, 1, generator=gen) with gen = torch.Generator('cuda').manual_seed(6304 + 10007*j + (0 or 123)), stop after any generation_config EOS id (kept) or 192 tokens. Prompts, chat template, seeds, positions and record fields are unchanged.",
+  "generate_equivalence_check": {
+    "original_draft": {
+      "max_abs_prob_gap": 9.47713851928711e-06,
+      "n_steps": 8,
+      "tokens": [
+        1249,
+        8253,
+        1246,
+        1753,
+        3220,
+        53665,
+        3643,
+        1449
+      ]
+    },
+    "teacher": {
+      "max_abs_prob_gap": 9.47713851928711e-06,
+      "n_steps": 8,
+      "tokens": [
+        10061,
+        594,
+        11047,
+        1246,
+        1657,
+        18805,
+        53665,
+        702
+      ]
+    }
+  },
+  "generation_seconds": {
+    "original_draft": 443.81142807006836,
+    "teacher": 464.78092765808105
+  },
+  "n_prompts_built": 120,
+  "n_prompts_course_list": 120,
+  "n_records": 7649,
+  "note": "Qwen2.5 generation_config keeps repetition_penalty=1.1 under generate(); the teacher bank therefore follows the penalized target law. align adds an unpenalized target bank as a consistency control.",
+  "prompt_source": "data/public_locked/gsm8k_test_locked.jsonl.gz (sha256-checked GSM8K test rows of the course manifest) + data/short_form/short_test.jsonl",
+  "prompts_sha256": "23d99f35c0e3150fb0ed032c27e26c8043e2d8a9a6c7715189be55fbf3ad9ce3",
+  "revisions": {
+    "c4": "1588ec454efa1a09f29cd18ddd04fe05fc8653a2",
+    "gsm8k": "740312add88f781978c0658806c59bc2815b9866",
+    "hellaswag": "218ec52e09a7e7462a5400043bb9a69a41d06b76",
+    "model_base": "8faed761d45a263340a0528343f099c05c9a4323",
+    "model_draft": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "model_target": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+    "wikitext": "b08601e04326c79dfdd32d625aee71d232d685c3"
+  },
+  "sampling": {
+    "original_draft": {
+      "eos_token_ids": [
+        151645,
+        151643
+      ],
+      "max_new_tokens": 192,
+      "pad_token_id": 151645,
+      "repetition_penalty": 1.1,
+      "temperature": 1.0,
+      "top_k": 0,
+      "top_p": 1.0
+    },
+    "teacher": {
+      "eos_token_ids": [
+        151645,
+        151643
+      ],
+      "max_new_tokens": 192,
+      "pad_token_id": 151645,
+      "repetition_penalty": 1.1,
+      "temperature": 1.0,
+      "top_k": 0,
+      "top_p": 1.0
+    }
+  },
+  "stage_seconds": 984.6359088420868,
+  "summary": {
+    "original_draft": {
+      "mean_source_length": 118.15,
+      "n_at_192_tokens": 62,
+      "n_prompts": 120,
+      "n_records": 3921
+    },
+    "teacher": {
+      "mean_source_length": 104.66666666666667,
+      "n_at_192_tokens": 50,
+      "n_prompts": 120,
+      "n_records": 3728
+    }
+  },
+  "versions": {
+    "torch": "2.11.0+cu130",
+    "transformers": "4.57.1"
+  }
+}
