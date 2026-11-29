@@ -2,7 +2,7 @@
 
 \begin{table}[t]
 \centering
-\caption{Exact attention ($B{=}2$, $H{=}4$, $d_h{=}64$, T4): max absolute error vs.\ dense FP32 at $L{=}4096$ ($\nabla Q$ on FP32 copies), mean time of 10 runs, peak allocated memory in forward+backward.}
+\caption{Exact attention on a T4 ($B{=}2$, $H{=}4$, $d_h{=}64$). Errors are the maximum absolute difference from dense FP32 at $L{=}4096$, with $\nabla Q$ computed on FP32 copies. Times are means of 10 runs, and peak is the allocated memory during forward+backward.}
 \label{tab:t2attn}
 \scriptsize
 \setlength{\tabcolsep}{3.5pt}
@@ -21,7 +21,7 @@ SDPA & efficient\_attention & 6.5e-07 & 9.5e-04 & 8.4e-07 & 1.13 / 7.1 & 149 & 6
 
 \begin{table}[t]
 \centering
-\caption{MQAR final-test accuracy (\%), mean$\pm$sd over 3 seeds, each model at its training $K$ ($1{,}024K$ queries per regime). Chance: 1.6\% (labels), $100/K$\% (values present). Loss: training loss at update 4{,}500.}
+\caption{MQAR final-test accuracy (\%), mean$\pm$sd over 3 seeds. Each model is tested at its training $K$ on $1{,}024K$ queries per regime. Chance is 1.6\% over all labels and $100/K$\% over the values present. Loss is the training loss at update 4{,}500.}
 \label{tab:t2mqar}
 \scriptsize
 \setlength{\tabcolsep}{3pt}
@@ -42,7 +42,7 @@ Window (near) & 16 & 100.0$\pm$0.0 & 1.6$\pm$0.1 & 22.5$\pm$0.1 & 0.00 & Gated B
 
 \begin{table}[t]
 \centering
-\caption{KV cache at budget $M_4(L)$, 180 prompts. $\Delta$EM: paired difference from FP16 (pp), 95\% CI from 2{,}000 prompt resamples \cite{efron}.NLL: nats per answer token. KL: $\mathrm{KL}(p_{16}\|p)$ after the prompt and mean along the forced answer. Evid.: gold evidence tokens kept in FP16. $|\Delta K|,|\Delta V|$: mean absolute error. Bytes: \% of FP16, mean (range). Lower block: EM by factor (90/60/60 prompts per level, descriptive); omitted methods are constant.}
+\caption{KV cache at budget $M_4(L)$ on 180 prompts. $\Delta$EM is the paired difference in exact match from FP16 (pp), with a 95\% CI from 2{,}000 prompt resamples \cite{efron}. NLL is in nats per answer token. KL is $\mathrm{KL}(p_{16}\|p)$ after the prompt and mean along the forced answer. Evid.\ is the share of gold evidence tokens kept in FP16. $|\Delta K|,|\Delta V|$ are mean absolute errors. Bytes are \% of FP16, mean (range). The lower block gives descriptive EM by factor (90/60/60 prompts per level). Methods not shown are constant.}
 \label{tab:t2kv}
 \scriptsize
 \setlength{\tabcolsep}{2.3pt}

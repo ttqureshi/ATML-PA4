@@ -2,6 +2,22 @@
 
 \section{Task 3 supplementary grids}\label{app:t3}
 
+\paragraph{Implementation checks.}
+On the real models in FP32, cached next-token logits after two rounds (one rejection) differ from a one-pass forward by $2.1\times10^{-4}$ and the cropped K/V by $3.2\times10^{-5}$; the FP16 versions of the checks give 0.20 and 0.055.
+The CPU unit tests cover the bonus path, EOS inside a round, padding, short proposals, rollback, and the cached decoder against a no-cache reference.
+The course bank script fails because \texttt{generate()} rejects \texttt{generator=}.
+Our KV-cached replacement keeps the prompts, seeds, positions and fields, and matches the distributions of \texttt{generate()} to $9.5\times10^{-6}$.
+
+\paragraph{Training and merging.}
+AdamW uses weight decay 0.01 and gradient clipping at 1.0, with FP32 adapters and dynamic loss scaling \cite{micikevicius2018mixed}, which skipped 8--9 updates per run, mostly among the first eight.
+The training loss in Figure~\ref{fig:t3distill}a is not a held-out curve, and it does not fall: math updates average 0.103--0.145 over the first ten and 0.125--0.259 over the last ten.
+The merged FP16 drafts differ from the adapters by at most 0.18--0.41 in logits (mean 0.008--0.010) over 334 probe positions, with 99.7--100\% argmax agreement.
+The unmerged PEFT wrapper makes a draft forward 1.51$\times$ slower than the merged copy (48.0 against 31.9\,ms), which adds 0.478\,s [0.296, 0.677] per request at $\gamma{=}2$.
+
+\paragraph{Secondary results.}
+On-policy minus off-policy $1{-}\mathrm{TV}$ is $-0.0041$ [$-0.0064$, $-0.0020$] and $-0.0042$ [$-0.0059$, $-0.0024$] on the teacher bank (seeds 6304 and 6305), and $-0.0007$ [$-0.0026$, $+0.0013$] and $-0.0037$ [$-0.0057$, $-0.0018$] on each student's own rollouts.
+Speculation raises peak allocated memory only from 4.15 to 4.18\,GB, and EOS rates match (0.44--0.47 against 0.45 for target-only).
+
 \begin{table}[h]
 \centering
 \caption{Speculative execution by workload (120 prompts $\times$ 2 repetitions; 120 math, 60 familiar and 60 shifted runs per cell). $\alpha$: pooled accepted/examined; passes: target passes per output token; $S$: mean per-run tokens/s ratio to target-only; EOS: fraction of speculative runs ending in EOS; len: mean output tokens.}
@@ -114,7 +130,7 @@ On-policy 6305 & $+0.0136$ [$+0.0002$, $+0.0278$] & $-0.0027$ [$-0.0165$, $+0.01
 
 \begin{table}[h]
 \centering
-\caption{Standalone draft accuracy (\%) by domain (512-token math, 32-token extraction caps; 60/30/30 prompts). strict: extracted answer equals the gold answer (math: boxed answer, then a \texttt{\#\#\#\#} marker, then the last number; extraction: first line); lenient: gold answer appears as a whole word; fmt: explicit final-answer marker (math) or one line of at most three words (extraction); trunc: runs that hit the cap; len: mean generated tokens. No run was unextractable or flagged as degenerate repetition.}
+\caption{Standalone draft accuracy (\%) by domain (512-token math, 32-token extraction caps; 60/30/30 prompts). strict: extracted answer equals the gold answer (math: boxed answer, then a \texttt{\#\#\#\#} marker, then the last number; extraction: first line); lenient: gold answer appears as a whole word; fmt: explicit final-answer marker (math) or one line of at most three words (extraction); trunc: runs that hit the cap; len: mean generated tokens. No run was unextractable or flagged as degenerate repetition. A likely but untested cause of the students' lower math accuracy and format compliance is that 126--139 of 166--167 math training responses per run stop at the 192-token cap, so final-answer markers are rare in the training data.}
 \label{tab:t3standalone}
 \scriptsize
 \setlength{\tabcolsep}{2.6pt}

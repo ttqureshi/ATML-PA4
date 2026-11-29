@@ -6,17 +6,19 @@
 
 
 
-\paragraph{Model and storage census.} \texttt{Qwen/Qwen2.5-1.5B} in FP16 (torch 2.11.0+cu130, transformers 4.57.1, \texttt{sdpa} attention, seed 6304, data commit \texttt{6a0a9ec}). Eligible: 196 matrices, 1{,}310{,}195{,}712 weights; excluded: 233{,}518{,}592 parameters, of which the embedding (233{,}373{,}696) is shared with the LM head and counted once; FP16 total 3{,}087{,}428{,}608 bytes. Every condition restores the original weights first; quality, latency and memory are measured on the reconstructed dense FP16 weights (no sparse or low-bit kernel).
+\paragraph{Model and storage census.} We use \texttt{Qwen/Qwen2.5-1.5B} in FP16 with torch 2.11.0+cu130, transformers 4.57.1 and \texttt{sdpa} attention, seed 6304 and data commit \texttt{6a0a9ec}. The eligible set has 196 matrices with 1{,}310{,}195{,}712 weights. The excluded parameters number 233{,}518{,}592. Most of them are the embedding (233{,}373{,}696), which is shared with the LM head and counted once. The FP16 model totals 3{,}087{,}428{,}608 bytes. Every condition first restores the original weights. Quality, latency and memory are all measured on the reconstructed dense FP16 weights, since we use no sparse or low-bit kernel.
 
-\paragraph{Evaluation.} Perplexity is $\exp(\sum_t -\log p(x_t\mid x_{<t})/N)$ over the locked windows (437 WikiText-2 test, 177 C4 validation; $N{=}50{,}000$ each), documents tokenized separately, no state carried across windows, the first token of each window unscored. HellaSwag uses the locked \texttt{Rowan/hellaswag} validation rows; the query is the preprocessed concatenation of \texttt{activity\_label}, a colon and space, \texttt{ctx\_a}, a space and \texttt{ctx\_b.capitalize()}, and each ending is \texttt{preprocess(ending)} with the lm-evaluation-harness bracket cleanup; the score is the summed token log-likelihood of the ending given the query, and acc\_norm divides it by the ending's character length.
+\paragraph{Evaluation.} Perplexity is $\exp(\sum_t -\log p(x_t\mid x_{<t})/N)$ over the locked windows (437 WikiText-2 test, 177 C4 validation; $N{=}50{,}000$ each). Documents are tokenized separately, no state is carried across windows, and the first token of each window is not scored. HellaSwag uses the locked \texttt{Rowan/hellaswag} validation rows. The query is the preprocessed concatenation of \texttt{activity\_label}, a colon and space, \texttt{ctx\_a}, a space and \texttt{ctx\_b.capitalize()}. Each ending is \texttt{preprocess(ending)} with the lm-evaluation-harness bracket cleanup. An ending's score is its summed token log-likelihood given the query, and acc\_norm divides this score by the ending's length in characters. FP16, the 50\% pruning methods and all INT4 and INT3 quantizers are scored on 2{,}000 locked IDs; every other condition uses the first 512.
 
-\paragraph{Pruning details.} Ties in a row zero the lower column index. P3's zero budget is the sum of P2's per-row counts (655{,}097{,}856 at 50\%, 982{,}646{,}784 at 75\%), reached exactly. Zeros inside a P3 projection are spread over rows as evenly as possible, each row dropping its lowest Wanda scores. The $\tau$ score is the pooled development NLL of the 50\% and 75\% models (32 sequences, first token of each dropped); ties keep the smaller $\tau$ (winner $\tau{=}2.0$). $\tau$ and the sensitivities were frozen before any test file was opened.
+\paragraph{Pruning details.} When scores tie within a row, the lower column index is zeroed. P3's zero budget is the sum of P2's per-row counts (655{,}097{,}856 at 50\%, 982{,}646{,}784 at 75\%), and P3 reaches it exactly. Inside a P3 projection the zeros are spread over rows as evenly as possible, and each row drops its lowest Wanda scores. We score each $\tau$ by the pooled development NLL of the 50\% and 75\% models (32 sequences, with the first token of each dropped). The pooled scores were 6.764 nats for $\tau{=}2$, 6.881 and 7.267 for the other two values (Table~\ref{tab:t1alloc}). A tie would have kept the smaller $\tau$; the winner was $\tau{=}2.0$. Both $\tau$ and the sensitivities were frozen before any test file was opened.
 
-\paragraph{Quantization details.} $z=\mathrm{clip}(\mathrm{round}(-w_{\min}/\delta),0,2^b{-}1)$; round is half-to-even; a degenerate group ($w_{\max}{=}w_{\min}$) uses $\delta{=}1$. Codes are bit-packed little-endian and padded to a byte at the end of each tensor; metadata is an FP16 scale, a uint8 zero-point and one alignment byte per group. Q2 sets $m_j^0{=}1$, replaces non-positive scales by 1, and folds $1/c$ into \texttt{input\_layernorm} (read by \texttt{q,k,v}) or \texttt{post\_attention\_layernorm} (\texttt{gate,up}) only when all readers chose the same $c$; \texttt{o} and \texttt{down} always store FP16 channel scales (2 bytes per input channel). Calibration MSE is measured in the original output space. Q3 and Q3m reuse Q2's INT4 $\alpha$ and fold/store plan at every width, so only the widths differ from Q2; the Q3m greedy breaks ties by module name, then the smaller width, and stops when no positive-gain upgrade fits.
+\paragraph{Quantization details.} The zero-point is $z=\mathrm{clip}(\mathrm{round}(-w_{\min}/\delta),0,2^b{-}1)$, and rounding is half-to-even. A degenerate group ($w_{\max}{=}w_{\min}$) uses $\delta{=}1$. Codes are bit-packed little-endian and padded to a full byte at the end of each tensor. The metadata of each group is an FP16 scale, a uint8 zero-point and one alignment byte. In Q2 we set $m_j^0{=}1$ and replace non-positive scales by 1. Q2 folds $1/c$ into \texttt{input\_layernorm} (read by \texttt{q,k,v}) or \texttt{post\_attention\_layernorm} (read by \texttt{gate,up}) only when all readers chose the same $c$. The inputs of \texttt{o} and \texttt{down} do not come from a norm, so these projections always store FP16 channel scales (2 bytes per input channel). Calibration MSE is measured in the original output space. Q3 and Q3m reuse Q2's INT4 $\alpha$ and fold/store plan at every width, so only the widths differ from Q2. The Q3m greedy search breaks ties by module name and then by the smaller width, and it stops when no upgrade with positive gain fits.
+
+\paragraph{Resources.} Median prefill of 2{,}048 tokens takes 444.7--497.3\,ms across conditions, and the 16+64-token decode takes 2{,}025--2{,}163\,ms (FP16: 480.5 and 2{,}117\,ms). One activation pass of 16.6--16.7\,s is shared by the conditions. After it, compression and its error pass took 225--301\,s per pruned model and 101--243\,s per quantized model, and the Q3m search took 711\,s. We did not time the $\alpha$ search or the P3 probes.
 
 \begin{table}[h]
 \centering
-\caption{Full Task 1 grid. NLL: pooled nats per scored token ($N{=}50{,}000$ per suite over 437 WikiText-2 and 177 C4 windows of $\le$512 tokens). HS: HellaSwag accuracy / acc\_norm (\%) on $n$ IDs. Nonzero: fraction of eligible weights that are nonzero after compression. Sparse: unstructured estimate (1 mask bit per eligible weight + 16 bits per nonzero, byte-padded, + excluded FP16), GiB; Packed: reported storage, GiB (FP16 2.875). $\Sigma$MSE: summed per-projection calibration output MSE. Act./Comp.: shared activation pass and per-condition compression + calibration-error time (s). Prefill and decode: dense FP16, median of 5 synchronized repetitions after 2 warm-ups (ms); decode = 16-token prompt + 64 greedy cached steps. Peak allocated memory is identical for every condition (Section~\ref{sec:t1}).}
+\caption{Full Task 1 grid. NLL: pooled nats per scored token ($N{=}50{,}000$ per suite over 437 WikiText-2 and 177 C4 windows of $\le$512 tokens). HS: HellaSwag accuracy / acc\_norm (\%) on $n$ IDs. Nonzero: fraction of eligible weights that are nonzero after compression. Sparse: unstructured storage estimate in GiB (1 mask bit per eligible weight + 16 bits per nonzero, byte-padded, plus the excluded FP16 parameters). Packed: reported storage in GiB (FP16 2.875). $\Sigma$MSE: summed per-projection calibration output MSE. Act./Comp.: time in seconds for the shared activation pass, and for each condition's compression plus its calibration-error pass. Prefill and decode: dense FP16 latency in ms, the median of 5 synchronized repetitions after 2 warm-ups; decode is a 16-token prompt followed by 64 greedy cached steps. Peak allocated memory is identical for every condition (Section~\ref{sec:t1}).}
 \label{tab:t1full}
 \tiny
 \setlength{\tabcolsep}{2.2pt}
@@ -74,7 +76,7 @@ q3m\_b3 & 491{,}274{,}240 & 40{,}943{,}616 & 655{,}360 & 467{,}037{,}184 & 999{,
 
 \begin{table}[h]
 \centering
-\caption{Q3m against the failed v1 ladder at the same budgets; protocol as Table~\ref{tab:t1boot}.}
+\caption{Q3m against the failed v1 ladder at the same budgets, with the same protocol as Table~\ref{tab:t1boot}.}
 \label{tab:t1boot2}
 \scriptsize
 \setlength{\tabcolsep}{3pt}
@@ -90,7 +92,7 @@ Q3m $-$ Q3 v1 @3 & $-$6.855 [$-$6.930, $-$6.778] & $-$7.144 [$-$7.265, $-$7.016]
 
 \begin{table}[h]
 \centering
-\caption{Median calibration relative output error $\|(W-\hat W)X\|^2/\|WX\|^2$ over the 28 layers by projection type (each projection fed its unchanged-model input on the 128$\times$512 calibration tokens), and the median per-projection ratio magnitude/Wanda.}
+\caption{Median relative output error $\|(W-\hat W)X\|^2/\|WX\|^2$ on calibration data over the 28 layers, by projection type, and the median per-projection ratio of magnitude to Wanda error. Each projection is fed the input of the unchanged model on the 128$\times$512 calibration tokens.}
 \label{tab:t1types}
 \scriptsize
 \setlength{\tabcolsep}{3.2pt}
@@ -113,7 +115,7 @@ down & 0.0073 & 0.0051 & 1.60 & 0.0606 & 0.0444 & 1.50 & 0.2326 & 0.1827 & 1.37 
 
 \begin{table}[h]
 \centering
-\caption{Selection records (calibration/development data only). P3: pooled development NLL (32 sequences, 16{,}352 scored tokens per sparsity) for each $\tau$. Q2: chosen $\alpha$ per projection and fold/store plan. Q3/Q3m: bit histograms by projection type (counts of 2/3/4/8-bit projections, 28 layers each) and summed calibration output MSE of the map (Q2 at the same budget for reference).}
+\caption{Selection records (calibration/development data only). P3: pooled development NLL (32 sequences, 16{,}352 scored tokens per sparsity) for each $\tau$. Q2: chosen $\alpha$ per projection and fold/store plan. Q3/Q3m: bit histograms by projection type (counts of 2/3/4/8-bit projections, 28 layers each) and the summed calibration output MSE of the map, with Q2 at the same budget for reference.}
 \label{tab:t1alloc}
 \scriptsize
 \setlength{\tabcolsep}{3pt}
@@ -133,7 +135,7 @@ q3m\_b3 & q 0/1/27/0, k 0/0/1/27, v 0/0/18/10, o 2/21/5/0, gate 1/21/6/0, up 4/2
 
 \begin{table}[h]
 \centering
-\caption{Qualitative HellaSwag cases: the first eight locked validation IDs (orders 0--7, fixed before any result, not chosen by outcome). Each cell gives the ending chosen by raw / length-normalized log-likelihood (0--3); bold marks a normalized choice equal to the gold ending.}
+\caption{Qualitative HellaSwag cases. We show the first eight locked validation IDs (orders 0--7), fixed before any result was seen rather than picked by outcome. Each cell gives the ending (0--3) chosen by raw / length-normalized log-likelihood, and bold marks a normalized choice that matches the gold ending.}
 \label{tab:t1qual}
 \scriptsize
 \setlength{\tabcolsep}{2.6pt}
@@ -155,7 +157,7 @@ order & gold & fp16 & p1\_s50 & p2\_s50 & p3\_s50 & p2\_2to4 & q1\_b4 & q2\_b4 &
 
 \begin{table}[h]
 \centering
-\caption{Candidate scores for order 0 (gold ending 3). Query: ``Clean and jerk: A lady walks to a barbell. She bends down and grabs the pole. The lady'' Entries: summed log-likelihood of the ending / divided by its character length; bold = acc\_norm choice.}
+\caption{Candidate scores for order 0 (gold ending 3). Query: ``Clean and jerk: A lady walks to a barbell. She bends down and grabs the pole. The lady'' Each entry is the summed log-likelihood of the ending / the same divided by its character length. Bold marks the acc\_norm choice.}
 \label{tab:t1qual0}
 \tiny
 \setlength{\tabcolsep}{2pt}

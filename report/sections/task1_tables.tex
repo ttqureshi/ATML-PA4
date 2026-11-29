@@ -2,7 +2,7 @@
 
 \begin{table}[t]
 \centering
-\caption{All conditions. \%: $B_\text{sparse}$ or $B$ vs.\ FP16 (2.875\,GiB). Wiki, C4: perplexity; $\Delta$NLL: change from FP16 (nats/token). acc\_n: HellaSwag acc\_norm (\%), 2{,}000 IDs or the first 512 ($^\dagger$; FP16 54.5\% there); $\Delta$: paired change from FP16 (pp). @4/@3: at Q2 INT4/INT3 bytes. Full grid: Table~\ref{tab:t1full}.}
+\caption{All conditions. \%: $B_\text{sparse}$ or $B$ as a share of FP16 (2.875\,GiB). Wiki, C4: perplexity. $\Delta$NLL: change from FP16 in nats per token. acc\_n: HellaSwag acc\_norm (\%) on 2{,}000 IDs, or on the first 512 where marked $^\dagger$ (FP16 scores 54.5\% on these). $\Delta$: paired change from FP16 (pp). @4/@3: at the Q2 INT4/INT3 byte budget. The full grid is in Table~\ref{tab:t1full}.}
 \label{tab:t1main}
 \scriptsize
 \setlength{\tabcolsep}{2.2pt}
@@ -26,7 +26,7 @@ P3 75\% & 41.6 & 74{,}767 & 76{,}502 & +8.44/+8.54 & 32.4$^\dagger$ & $-$22.1 & 
 
 \begin{table}[t]
 \centering
-\caption{Required paired differences, mean [95\% CI] over 2{,}000 bootstrap resamples \cite{efron} of whole windows (NLL in nats/token, pooled NLL recomputed; 437 WikiText, 177 C4) or of $n$ HellaSwag IDs (pp).}
+\caption{Required paired differences, mean [95\% CI] over 2{,}000 bootstrap resamples \cite{efron}. For NLL (nats/token) we resample whole windows (437 WikiText, 177 C4) and recompute the pooled NLL. For accuracy (pp) we resample the $n$ HellaSwag IDs.}
 \label{tab:t1boot}
 \scriptsize
 \setlength{\tabcolsep}{2pt}

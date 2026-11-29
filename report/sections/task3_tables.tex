@@ -2,7 +2,7 @@
 
 \begin{table}[t]
 \centering
-\caption{Exact speculative sampling, 120 prompts $\times$ 2 repetitions, 64-token EOS-aware cap. $\alpha$: accepted/examined; $\alpha_\text{prop}$: accepted/proposed; $\bar\tau$: tokens per target pass; $\alpha^*$: break-even of $\hat S$; $S$: mean per-prompt tokens/s ratio to the adjacent target-only run, paired-bootstrap 95\% CI (2{,}000 resamples); $S_\text{pool}$: total tokens over total time; draft: share of time in draft proposals.}
+\caption{Exact speculative sampling on 120 prompts $\times$ 2 repetitions, 64-token cap that stops at EOS. $\alpha$: accepted/examined; $\alpha_\text{prop}$: accepted/proposed; $\bar\tau$: tokens per target pass; $\alpha^*$: acceptance at which $\hat S$ breaks even; $S$: mean per-prompt ratio of tokens/s to the adjacent target-only run, with paired-bootstrap 95\% CI (2{,}000 resamples); $S_\text{pool}$: total tokens over total time; draft: share of time spent on draft proposals.}
 \label{tab:t3speed}
 \scriptsize
 \setlength{\tabcolsep}{2.6pt}
@@ -27,7 +27,7 @@ On-policy 6305 & 4 & 0.861 & 0.691 & 3.59 & 0.278 & 0.824 & 0.936 & 0.916 & 0.89
 
 \begin{table}[t]
 \centering
-\caption{The five drafts. Left: token-weighted metrics on the supplied teacher prefix bank (3{,}728 prefixes, 120 prompts, identical for every draft) and the paired difference in expected acceptance $1{-}\mathrm{TV}$ from the original draft (prompt-clustered bootstrap; measured $\Delta\alpha$ in Table~\ref{tab:t3dalpha}). Right: standalone accuracy of the draft as a model (512-token math, 32-token extraction caps) and its paired difference from the original draft (per-domain grid in Table~\ref{tab:t3standalone}). Bootstraps: 2{,}000 resamples.}
+\caption{The five drafts. Left: token-weighted metrics on the supplied teacher prefix bank (3{,}728 prefixes from 120 prompts, the same for every draft), and the paired difference in expected acceptance $1{-}\mathrm{TV}$ from the original draft (prompt-clustered bootstrap; measured $\Delta\alpha$ is in Table~\ref{tab:t3dalpha}). Right: accuracy of the draft used on its own (512-token math, 32-token extraction caps) and its paired difference from the original draft (per-domain grid in Table~\ref{tab:t3standalone}). Bootstraps: 2{,}000 resamples.}
 \label{tab:t3drafts}
 \scriptsize
 \setlength{\tabcolsep}{1.9pt}

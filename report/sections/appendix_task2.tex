@@ -2,9 +2,20 @@
 
 \section{Task 2 supplementary grids}\label{app:t2}
 
+\paragraph{Details moved from the main text.}
+The encoded KV contexts are 2{,}605--2{,}649 tokens at the 2{,}048 target and 5{,}193--5{,}243 tokens at the 4{,}096 target, plus a 33--34-token question.
+At the $M_4(L)$ budget, eviction keeps 735--776 positions at 2k and 1{,}461--1{,}511 at 4k.
+The hybrid holds 320--380 positions in FP16 at 2k and 713--763 at 4k, and the rest in INT2.
+The script checks every method's bytes against the formulas in the main text.
+Question and generated tokens stay FP16 for all methods and are counted separately (1.12--1.15\,MiB).
+The B3 forget gate adds 264 parameters to 460{,}032 (0.057\%).
+Per-seed far differences from ungated linear attention are $+0.02$, $-0.23$ and $-0.15$\,pp.
+Other tile sizes, the causality and edge-case rows, and the Qwen split-versus-full logit check exist only as CPU unit tests.
+In the pack benchmark (10 warmed-up repetitions, Table~\ref{tab:t2pack}), batch 1 at $L{=}2048$ packs in 599\,ms and unpacks in 605\,ms, and a decode step with unpacking takes 608\,ms against 0.53\,ms for an FP32 reference decode.
+
 \begin{table}[h]
 \centering
-\caption{Part A full grid (Tesla T4, $B{=}2$, $H{=}4$, $d_h{=}64$). Times are means of 10 warmed-up repetitions (ms); peaks are allocated MiB; errors are max absolute differences from dense FP32 (gradient of $Q$, $K$, $V$ on FP32 copies, maximum over the three).}
+\caption{Full Part A grid (Tesla T4, $B{=}2$, $H{=}4$, $d_h{=}64$). Times are means of 10 warmed-up repetitions in ms, and peaks are allocated MiB. Errors are maximum absolute differences from dense FP32. The gradient error is the maximum over $Q$, $K$ and $V$, computed on FP32 copies.}
 \label{tab:t2attnfull}
 \scriptsize
 \setlength{\tabcolsep}{3pt}
@@ -54,7 +65,7 @@ $L$ & dtype & operator & fwd & f+b & peak fwd & peak f+b & out err & grad err \\
 
 \begin{table}[h]
 \centering
-\caption{Packed INT4 (channel-K/token-V) cache benchmark on synthetic FP32 $K,V$ for all 28 layers; medians of 10 warmed-up repetitions (ms). The reference decode step attends to unquantized FP32 tensors of one layer; the unpack+decode step first unpacks the whole cache.}
+\caption{Benchmark of the packed INT4 cache (channel-K/token-V) on synthetic FP32 $K,V$ for all 28 layers. Medians of 10 warmed-up repetitions in ms. The reference decode step attends to unquantized FP32 tensors of one layer, while the unpack+decode step first unpacks the whole cache.}
 \label{tab:t2pack}
 \scriptsize
 \begin{tabular}{rrrrrrrr}
@@ -71,7 +82,7 @@ Batch & $L$ & packed MiB & unpacked MiB & pack & unpack & ref.\ decode & unpack+
 
 \begin{table}[h]
 \centering
-\caption{MQAR final-test accuracy (\%, all regimes pooled) per seed, with the development accuracy at each checkpoint (500, 1k, 1.5k, 2k, 3k, 4.5k updates) for seed 6304.}
+\caption{MQAR final-test accuracy per seed (\%, all regimes pooled). The last column gives seed 6304's development accuracy at each checkpoint (500, 1k, 1.5k, 2k, 3k, 4.5k updates).}
 \label{tab:t2seeds}
 \scriptsize
 \setlength{\tabcolsep}{3pt}

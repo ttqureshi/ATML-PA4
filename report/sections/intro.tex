@@ -1,11 +1,11 @@
 \section{Introduction}\label{sec:intro}
 
-Serving a language model is bounded by three costs: the bytes of its weights, the bytes and time of attention over a growing context, and the number of sequential forward passes needed to emit tokens.
-This report studies one family of techniques per cost on Qwen2.5 checkpoints \cite{qwen25}, using the course's locked datasets, splits and seeds \cite{pa4data}.
-Task~1 (Section~\ref{sec:t1}) removes or rounds weights of Qwen2.5-1.5B without retraining and asks whether activation statistics and non-uniform allocation of sparsity or bits improve quality at a fixed budget.
-Task~2 (Section~\ref{sec:t2}) checks that exact tiled attention reproduces dense attention, uses multi-query associative recall to separate what restricted attention operators cannot represent from what they fail to learn, and compresses the KV cache of Qwen2.5-1.5B-Instruct at one byte budget.
-Task~3 (Section~\ref{sec:t3}) implements exact speculative sampling with a 0.5B draft for the 1.5B instruct model and distills the draft toward the target off- and on-policy, asking when acceptance translates into measured speed.
+Serving a language model costs three things: memory traffic for the weights, memory and time for attention over a growing context, and one sequential forward pass per generated token.
+We test one family of techniques for each cost on Qwen2.5 checkpoints \cite{qwen25}, using the course's locked datasets, splits and seeds \cite{pa4data}.
+In Task~1 (Section~\ref{sec:t1}) we prune and quantize Qwen2.5-1.5B without retraining, and ask whether activation statistics and a non-uniform split of sparsity or bits improve quality at a fixed budget.
+In Task~2 (Section~\ref{sec:t2}) we check that exact tiled attention matches dense attention, use multi-query associative recall to separate what restricted attention cannot represent from what it fails to learn, and compress the KV cache of Qwen2.5-1.5B-Instruct to a fixed byte budget.
+In Task~3 (Section~\ref{sec:t3}) we implement exact speculative sampling with a 0.5B draft for the 1.5B instruct model, distill the draft off- and on-policy, and ask when higher acceptance actually makes generation faster.
 
-Across tasks we keep three distinctions explicit: estimated packed storage versus allocated GPU memory (every compressed model here still executes as dense FP16), analytical versus measured speedup, and percentage-point versus relative changes.
-Adaptive rules and hyperparameters were chosen on calibration or development data only; held-out comparisons use paired bootstrap 95\% intervals over examples or prompts \cite{efron}.
-Every table and figure is regenerated from saved result files by the scripts in the repository, and negative, unexpected and failed outcomes, including two designs that did not work, are reported rather than removed.
+Throughout, we keep estimated packed storage apart from allocated GPU memory (every compressed model here still runs as dense FP16), analytical speedup apart from measured speedup, and percentage-point changes apart from relative ones.
+Adaptive rules and hyperparameters were chosen on calibration or development data only, and held-out comparisons use paired bootstrap 95\% intervals over examples or prompts \cite{efron}.
+Every table and figure is regenerated from saved results by scripts in the repository, and we report negative and failed results too, including two designs that did not work.
