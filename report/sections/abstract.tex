@@ -1,0 +1,9 @@
+\begin{abstract}
+We measure three inference-efficiency techniques on Qwen2.5 models, each on one Tesla T4 in FP16 under locked course protocols.
+(1)~Compressing the 196 linear projections of Qwen2.5-1.5B, activation-aware Wanda pruning at 50\% sparsity keeps WikiText-2 perplexity at 25.50 against 127.80 for magnitude pruning (FP16: 16.11), and AWQ-style INT4 quantization at 37.7\% of FP16 bytes costs 0.088 nats of WikiText-2 loss against 0.159 for round-to-nearest.
+Our adaptive variants did not beat their uniform counterparts: non-uniform Wanda adds 0.101 nats [0.095, 0.108] at 50\%, a first mixed-precision rule collapsed (perplexity 4{,}450), and its knapsack replacement cuts calibration error by 46\% yet loses 0.016 nats [0.009, 0.023] to uniform AWQ at the INT4 budget.
+(2)~Exact tiled attention matches dense attention to FP32 rounding; on multi-query associative recall, window and linear attention fail for structural reasons (receptive field and superposition), and a pre-registered prediction that gating helps linear attention was not supported.
+At 28.7\% of the FP16 KV-cache bytes, question-aware eviction and channel-wise INT4 keys keep all 180 retrieval answers while sink+recent eviction keeps 33.3\%.
+(3)~Our speculative sampler is exact (toy $\chi^2$ test $p{=}0.85$; FP32 cache gate passed), but with a 0.5B draft whose step costs over 0.8 target steps it is slower than target-only decoding (0.80--0.87$\times$) for every draft at $\gamma\in\{2,4\}$, and forward-KL LoRA distillation, off- or on-policy, neither raises acceptance nor survives its training cost.
+Code, configurations and per-example results: \url{https://github.com/ttqureshi/ATML-PA4}.
+\end{abstract}

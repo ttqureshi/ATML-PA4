@@ -1,0 +1,83 @@
+\section{Task 1: Pruning and weight-only quantization}\label{sec:t1}
+
+We compress the base Qwen2.5-1.5B checkpoint \cite{qwen25} without training, each condition from a fresh FP16 copy, on one Tesla T4 with PyTorch \cite{pytorch} and Transformers \cite{transformers}; \texttt{scripts/task1\_figures.py} regenerates every number below from the saved results.
+
+\subsection{Setup and methods}
+
+\paragraph{Protocol.}
+Only the 196 \texttt{q,k,v,o,gate,up,down} projections (1{,}310{,}195{,}712 weights) are compressed; the rest stays FP16, with the tied embedding counted once (2.875\,GiB in FP16).
+Activation statistics and error probes use the supplied 128 C4-train sequences of 512 tokens (seed 6304), allocation hyperparameters the separate 32-sequence development set \cite{raffel2020c4,pa4data}, and perplexity pools $N{=}50{,}000$ scored tokens per suite (locked WikiText-2 test \cite{merity2017wikitext} and C4 validation windows).
+HellaSwag \cite{zellers2019hellaswag} picks the ending with the highest log-likelihood, raw (acc) or per character (acc\_norm, as in lm-evaluation-harness \cite{gao2023harness}), on 2{,}000 locked IDs for FP16, the 50\% pruning methods and all INT4/INT3 quantizers, and on the first 512 otherwise.
+Every model runs its reconstructed weights as dense FP16; sizes are storage accounts (details in Appendix~\ref{app:t1}).
+
+\paragraph{Pruning.}
+Each output row zeroes its $\lfloor s\,d_\text{in}\rfloor$ lowest scores, $|W_{ij}|$ for P1 or Wanda's $|W_{ij}|\,\|X_{:,j}\|_2$ for P2 \cite{sun2024wanda}, with $X$ the projection's calibration inputs; we report the relative output error $\varepsilon=\|(W-\hat W)X^\top\|^2/\|WX^\top\|^2$ on unchanged-model inputs.
+The 2:4 diagnostic keeps the two best Wanda scores in every four consecutive input channels \cite{mishra2021nm}.
+P3 keeps Wanda's ranking but sets a sparsity per projection, as OWL does per layer \cite{yin2024owl}, from the error $\varepsilon_\ell$ of Wanda-pruning projection $\ell$ alone at the global target:
+\begin{equation}
+s_\ell\propto\varepsilon_\ell^{-\tau},\qquad 0.10\le s_\ell\le0.85,\qquad \textstyle\sum_\ell z_\ell=\sum_\text{rows}\lfloor s\,d_\text{in}\rfloor ,
+\label{eq:t1p3}
+\end{equation}
+after which single weights move on the projection farthest from the clip until the zero count $z$ equals P2's exactly.
+The pooled development NLL of the 50\% and 75\% models chose $\tau{=}2$ from $\{0.5,1,2\}$ (6.764 nats, vs.\ 6.881 and 7.267) before any test file was opened.
+
+\paragraph{Quantization.}
+Q1 is asymmetric round-to-nearest in groups of 128 input columns, $\hat w=\delta[\mathrm{clip}(\mathrm{round}(w/\delta)+z,0,2^b{-}1)-z]$ with $\delta=(w_{\max}-w_{\min})/(2^b{-}1)$ and integer zero-point $z$.
+Packed bytes $B$ count the bit-packed codes, 4 metadata bytes per group, serialized scales and the FP16 parameters outside the eligible set; pruned models are stored as one mask bit per eligible weight plus 16 bits per nonzero ($B_\text{sparse}$).
+Q2 is AWQ-style \cite{lin2024awq}: input column $j$ is scaled by $c_j=m_j^\alpha/\overline{m^\alpha}$, $m_j$ the mean $|X_{:,j}|$, before the Q1 quantizer, with $\alpha\in\{0,0.5,1\}$ chosen per projection by calibration output MSE; $1/c$ is folded into the preceding RMSNorm when all its readers chose the same $c$, and is otherwise stored in FP16 and counted.
+This reproduces AWQ's activation-scaled search on a three-point grid, not its clipping search or low-bit kernels.
+Q3 picks per-projection widths from $\{2,3,4,8\}$, with Q2's INT4 scales, within the bytes of Q2 INT4 and INT3.
+The first design (v1) starts all projections at 2 bits and repeatedly promotes the one with the largest Q2 INT4 output MSE along $2{\to}3{\to}4{\to}8$; its replacement Q3m measures each projection's MSE at every width and greedily takes the upgrade with the largest MSE reduction per extra byte that fits, a multiple-choice knapsack in the spirit of HAWQ-V2 \cite{dong2020hawqv2}.
+
+\subsection{Results and analysis}
+
+\input{sections/task1_tables}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{t1_quality.pdf}
+\caption{(a) WikiText-2 perplexity vs.\ sparsity. (b) Perplexity vs.\ packed bytes; Q3 v1 (4{,}450 and 43{,}328) is off-scale. (c) HellaSwag acc\_norm vs.\ stored bytes, 2{,}000-ID conditions. (d) Summed calibration output MSE vs.\ held-out WikiText-2 NLL at the INT4 and INT3 budgets.}
+\label{fig:t1quality}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{t1_alloc.pdf}
+\caption{Projection $\times$ layer maps. (a) P3 sensitivity at 50\%; $\times$: the two projections P3 prunes at 85\%, all others get 49.25\%. (b) Q3 sensitivity. (c--e) Final bit maps, counts per width in brackets.}
+\label{fig:t1alloc}
+\end{figure}
+
+\paragraph{Pruning.}
+FP16 scores 16.11 WikiText perplexity and 67.30\% acc\_norm (Table~\ref{tab:t1main}).
+Wanda lowers the calibration error of all 196 projections at every sparsity, by a median factor of 3.02 at 25\%, 2.38 at 50\% and 2.05 at 75\%; the factor is 3.75--4.08 for \texttt{q,k,v} at 25\% but 1.60 for \texttt{down} (Table~\ref{tab:t1types}), so input norms reorder weights most in attention and least in the MLP output, and matter less once most weights must go.
+Held out, Wanda at 50\% keeps perplexity at 25.50 against 127.80 for magnitude and acc\_norm at 55.15\% against 38.80\% (Figure~\ref{fig:t1quality}a); at 75\% both collapse.
+The 2:4 mask doubles Wanda's median calibration error (0.0558 vs.\ 0.0265) and reaches 68.03 perplexity.
+P3 is worse than uniform Wanda at matched zeros (Table~\ref{tab:t1boot}): $+0.101$ nats on WikiText and $+0.072$ on C4 at 50\%, and $-1.50$\,pp acc\_norm, though the raw-accuracy interval includes zero.
+Sensitivities span three decades (Figure~\ref{fig:t1alloc}a), with \texttt{up}, \texttt{down} and \texttt{o} the most sensitive types and \texttt{k} the least, but \texttt{down} in layers 1 and 2 barely changes its output in isolation ($5.9\times10^{-5}$, $1.0\times10^{-4}$).
+With $\tau{=}2$ these two take almost the whole budget and hit the 85\% clip, and the repair spreads the remaining zeros evenly, so P3 is Wanda at 49.25\% plus two early \texttt{down} projections at 85\%.
+Its summed calibration error is even lower than P2's (4.01 vs.\ 4.17): the isolated probe misses how early-layer errors propagate, and the development search never compared against uniform Wanda.
+At 75\% P3 again loses likelihood ($+0.156$ and $+0.391$ nats); HellaSwag cannot separate two near-chance models.
+
+\paragraph{Quantization.}
+INT8 is lossless (NLL within 0.0012 nats of FP16), and Q2 roughly halves Q1's loss, $+0.088$ against $+0.159$ nats at INT4 and $+0.507$ against $+0.923$ at INT3 (perplexity 26.73 vs.\ 40.52); its grid picked $\alpha{=}0.5$ for 174 of 196 projections at INT4 and cut the summed calibration MSE from 3.24 to 1.43, while the 78 stored scale vectors cost 0.06\% of $B$.
+HellaSwag registers the INT3 gain (58.4\% vs.\ 53.9\% acc\_norm) but not the 0.07-nat INT4 gain (65.10\% vs.\ 65.05\%).
+At equal bytes quantization dominates pruning: Q2 INT3 keeps 58.4\% acc\_norm in 0.93\,GiB, where 50\% Wanda needs 1.81\,GiB for 55.15\% (Figure~\ref{fig:t1quality}c).
+
+\paragraph{Mixed precision.}
+The v1 ladder failed, with perplexity 4{,}450 and 43{,}328 and chance-level HellaSwag.
+It promotes the top-ranked projection all the way to 8 bits before moving on and never weighs cost, leaving 116 of 196 projections at INT2 under the INT4 budget (158 under INT3; Figure~\ref{fig:t1alloc}c), which was visible without test data: summed calibration MSE 7.73 against Q2's 1.43 at the same bytes, development NLL 8.28 nats.
+Q3m avoids INT2 at the INT4 budget and puts all \texttt{k} and \texttt{v} projections at 8 bits: under grouped-query attention these are $256\times1536$, 1/35 the size of \texttt{down}, so upgrades are cheap, and \texttt{k} has the largest median INT4 error (Figure~\ref{fig:t1alloc}b,d).
+At exactly Q2's bytes it cuts the summed calibration MSE by 46\%, yet held-out NLL rises by $0.016$ $[0.009,0.023]$ nats on WikiText and $0.025$ on C4, and the HellaSwag intervals include zero.
+At the INT3 budget it cuts the criterion by 54\% but leaves 17 of 28 \texttt{down} projections at INT2 (Figure~\ref{fig:t1alloc}e) and loses 0.535 nats and 12.90\,pp acc\_norm to Q2.
+A lower calibration criterion thus predicted held-out quality when the widths were fixed (Q1$\to$Q2), not when it chose where to spend bits (Figure~\ref{fig:t1quality}d): summed unnormalized output MSE weighs an error in a small \texttt{k} projection like one in \texttt{down}, which writes to the residual stream, and ignores compounding across blocks, the P3 probe's blind spot.
+Likelihood separated every bootstrapped pair, including Q3m$-$Q2 at INT4 and P3$-$P2 at 75\% where HellaSwag could not; the reverse never occurred.
+
+\paragraph{Resources.}
+Under dense FP16 execution all 20 conditions peak at 3.47\,GiB allocated for a 2{,}048-token prefill and 2.89\,GiB when decoding, with median prefill 444.7--497.3\,ms and 16+64-token decode 2{,}025--2{,}163\,ms (FP16 480.5 and 2{,}117); pruned models prefill 2.7--7.5\% faster on the same dense kernels, which we did not investigate and do not claim as a sparse speedup.
+Savings are storage only and below nominal: 50\% sparsity stores 62.9\% of FP16 bytes and INT4 37.7\%, not 25\%, because the FP16 non-eligible parameters (mostly the embedding) are 40.1\% of the packed model and metadata adds 0.25 bits per weight (Table~\ref{tab:t1bytes}).
+After a 16.6--16.7\,s activation pass, compression and its error pass took 225--301\,s per pruned and 101--243\,s per quantized model, and the Q3m search 711\,s; the $\alpha$ search and P3 probes were not timed.
+
+\paragraph{Deviations.}\label{sec:t1dev}
+Q3m was designed after an earlier run had reported v1's test scores, so it is not blind to that failure, although its rule and the evidence against v1 use only calibration and development data.
+No allocation was compared with its uniform counterpart on development data, differences from FP16 have no intervals, and Q2's output-preserving rescaling was verified only in a CPU unit test.
+Appendix~\ref{app:t1} has the full grids, Q3m$-$Q3 intervals and fixed HellaSwag cases (Tables~\ref{tab:t1qual}, \ref{tab:t1qual0}): on the first ID, P3 at 50\% switches to a wrong ending where Wanda keeps the gold one.

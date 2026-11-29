@@ -1,0 +1,77 @@
+\section{Task 3: Exact speculative sampling and draft distillation}\label{sec:t3}
+
+The frozen target and teacher is Qwen2.5-1.5B-Instruct and the draft and student Qwen2.5-0.5B-Instruct \cite{qwen25}, distilled with LoRA \cite{hu2022lora} off- and on-policy for seeds 6304 and 6305; everything ran in FP16 on one Tesla T4 (Transformers 4.57.1 \cite{transformers}, PEFT \cite{peft}) in a single 7.83-hour session, and \texttt{scripts/task3\_figures.py} regenerates every number below.
+
+\subsection{Setup and methods}
+
+\paragraph{Sampler.}
+At each prefix the draft proposes up to $\gamma$ tokens from $q$; proposal $x$ is kept with probability $\min(1,p(x)/q(x))$, the first rejection is replaced by a draw from $r\propto[p-q]_+$, and a full accept without EOS adds a bonus token from $p$ \cite{leviathan2023fast,chen2023accelerating} (temperature 1, top-$p$ 1).
+A round costs $\gamma$ draft forwards and one $(\gamma{+}1)$-token target forward, after which both KV caches are cropped to the emitted prefix minus its last token.
+With $c$ and $v_\gamma$ the isolated draft step and verification divided by one target step (at 32, 128 and 512 cached tokens) and $\alpha$ the pooled accepted/examined ratio,
+\begin{equation}
+\hat S(\gamma)=\Big(1+\textstyle\sum_{j=1}^{\gamma}\alpha^j\Big)\big/\big(\gamma c+v_\gamma\big),\qquad \alpha^*=\min\{\alpha\in[0,1]:\hat S>1\}.
+\label{eq:t3speed}
+\end{equation}
+On a three-symbol Markov toy, 100{,}000 length-3 sequences (seed 6304, $\gamma{=}2$, expected counts $\ge1{,}360$) give $\chi^2{=}18.61$ against the exact target joint ($\mathrm{df}{=}26$, $p{=}0.852$); drawing rejections from $p$ instead of $r$ gives $\chi^2{=}17{,}159.5$ ($p{=}0$ in double precision).
+On the real models in FP32, split versus one-pass prefill differs by $3.3\times10^{-4}$, cached next-token logits after two rounds (one rejection) by $2.1\times10^{-4}$ and cropped K/V by $3.2\times10^{-5}$, inside the $10^{-3}$ gate (FP16: 0.20 and 0.055).
+All 38 CPU unit tests (bonus path, EOS inside a round, padding, short proposals, rollback, cached decoder against a no-cache reference) pass.
+
+\paragraph{Distillation.}
+Adapters ($r{=}8$, $\alpha_\text{LoRA}{=}16$, dropout 0, \texttt{q,k,v,o}; 1{,}081{,}344 parameters, 0.219\% of the frozen 494{,}032{,}768) minimize
+$\mathcal{L}=|H|^{-1}\sum_{h\in H}D_\mathrm{KL}(p_T(\cdot\mid h)\,\|\,q_\theta(\cdot\mid h))$ over the full vocabulary \cite{hinton2015distilling,agarwal2024gkd}, normalized by the tokens of each update.
+Each run scores exactly 40{,}000 teacher tokens (30{,}000 GSM8K-train then 10{,}000 short-form; caps 192/32) with one AdamW \cite{loshchilov2019adamw} step per 256 tokens (157 updates), LR $3\times10^{-4}$, weight decay 0.01, clip 1.0, FP32 adapters and dynamic loss scaling \cite{micikevicius2018mixed}, which skipped 8--9 updates per run, mostly among the first eight.
+Off-policy cycles a frozen teacher-response pool; on-policy samples one response from the current student, scores it and updates before the next.
+Merged FP16 drafts differ from the adapters by at most 0.18--0.41 in logits (mean 0.008--0.010, 99.7--100\% argmax agreement, 334 probe positions).
+
+\paragraph{Measurement and deviations.}
+The 120 held-out prompts are 60 GSM8K-test \cite{cobbe2021gsm8k}, 30 familiar-template and 30 shifted-template extraction questions \cite{pa4data}.
+Each draft runs at $\gamma\in\{2,4\}$ twice per prompt, each run adjacent to a target-only run in alternating order, under a 64-token EOS-aware cap, with synchronized timers per round component; $c$, $v_\gamma$ are re-measured in the same stage, and standalone accuracy uses 512/32-token caps.
+All drafts are scored on identical prefixes (positions 1--192) of the supplied teacher (3{,}728) and original-draft (3{,}921) banks, an exact speculative bank ($\gamma{=}4$, original draft; 3{,}623) and each student's frozen own rollouts; intervals are prompt-paired bootstraps \cite{efron}.
+The course bank script fails under Transformers 4.57.1 (\texttt{generate()} rejects \texttt{generator=}), so we rebuilt the banks with a KV-cached sampler that keeps prompts, seeds, positions and fields and matches \texttt{generate()}'s distributions to $9.5\times10^{-6}$.
+Like \texttt{generate()} it applies Qwen2.5's repetition penalty of 1.1, which our sampler and distillation do not, so we added an unpenalized target bank (3{,}439 prefixes, same seeds) as a matched-law control.
+
+\subsection{Results and analysis}
+
+\input{sections/task3_tables}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{t3_speed.pdf}
+\caption{(a) Measured $S$ (95\% CI, $n{=}120$) and projected $\hat S$ against pooled acceptance; grey curves: Eq.~\eqref{eq:t3speed} with the original draft's $c,v_\gamma$, dotted: its $\alpha^*$. (b) Time per output token, original draft (240 runs per bar). (c) Its throughput ratio by output length.}
+\label{fig:t3speed}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{t3_distill.pdf}
+\caption{(a) Per-update forward-KL loss. (b) Teacher-bank $1{-}\mathrm{TV}$ by domain (bars) and measured $\alpha$ at $\gamma{=}2$ (ticks). (c) Standalone accuracy minus the original draft's, 95\% CI.}
+\label{fig:t3distill}
+\end{figure}
+
+\paragraph{Speculation is exact but slower on the T4.}
+The original draft has 86.1\% (86.9\%) of examined proposals accepted at $\gamma{=}2$ ($4$), cutting target passes to 0.394 (0.272) per token, yet every draft is slower than target-only decoding: $S$ is 0.802--0.870 with no interval reaching 1 (Table~\ref{tab:t3speed}).
+The cause is the cost ratio: a draft step costs $c{=}0.81$--$0.86$ target steps with a third of the parameters, so draft proposals take 59.5\% (72.8\%) of speculative time, verification 35\% (22\%), and acceptance, rollback and host work under 1\% together (Figure~\ref{fig:t3speed}b).
+We read this as batch-1 decoding being bound by per-layer fixed costs rather than parameter count (24 vs.\ 28 layers \cite{qwen25}).
+Even $\alpha{=}1$ projects only $\hat S{=}1.12$--$1.18$; the original draft's $\alpha^*{=}0.861$ at $\gamma{=}2$ equals its $\alpha$ ($\hat S{=}1.000$) and $\alpha^*{=}0.932$ at $\gamma{=}4$ exceeds it ($\hat S{=}0.883$).
+$\hat S$ still overestimates $S$ by 0.06--0.15: prefilling both models costs 1.96 vs.\ 1.05\,ms per token (4.7\% of time); rounds emit 2.54 (3.67) tokens against the 2.60 (3.85) implied by independent acceptance, partly as EOS and the cap cut rounds short; and the per-prompt mean weights the 83 runs ending within 16 tokens ($S{=}0.713$) like the 129 reaching the cap ($S{=}0.969$, Figure~\ref{fig:t3speed}c).
+Hence token-pooled $S_\text{pool}{=}0.928$, extraction (92\% EOS) fares worst ($S{\approx}0.77$ vs.\ 0.97 for math, Table~\ref{tab:t3workload}), and the fixed-64-token math diagnostic reaches 0.955 [0.936, 0.974] against $\hat S{=}1.020$ (Table~\ref{tab:t3diag}).
+The projection is fragile: the baseline stage replayed the identical 480 runs token for token but measured $c{=}0.868$, moving $\alpha^*$ to 0.898.
+Peak allocated memory is 4.18 vs.\ 4.15\,GB, and EOS rates match (0.44--0.47 vs.\ 0.45).
+
+\paragraph{Speculative prefixes follow the target law.}
+Against the unpenalized control 1 of 32 overall, domain and position intervals excludes zero (target entropy $-0.016$ [$-0.056$, $+0.025$] nats, $1{-}\mathrm{TV}$ $+0.003$ [$-0.008$, $+0.013$]); against the penalized supplied teacher bank 7 of 32 do, with entropy 0.113 [0.048, 0.183] nats higher (Table~\ref{tab:t3consist}), so that gap is the repetition penalty, not the sampler.
+The original draft's teacher-bank $1{-}\mathrm{TV}$ by domain (math 0.881, familiar 0.789, shifted 0.823) is within 0.02 of its measured $\alpha$ (0.878, 0.791, 0.806), while its own prefixes give lower values (0.847, 0.763, 0.782).
+
+\paragraph{Distillation lowers forward KL but not rejection (negative result).}
+Forward KL falls on every bank for every student by 0.013--0.056 nats, all intervals below zero (0.216 to 0.183--0.186 on the teacher bank, Table~\ref{tab:t3drafts}), but reverse KL rises (to 0.247--0.284) and the paired change in $1{-}\mathrm{TV}$ on all eight banks lies between $-0.012$ and $+0.005$; acceptance is $1{-}\mathrm{TV}$, which forward KL bounds only loosely \cite{zhou2024distillspec}.
+Measured $\Delta\alpha$ intervals all contain zero at $\gamma{=}4$, and at $\gamma{=}2$ only on-6305 excludes it ($+0.014$ [$+0.0002$, $+0.028$], 1 of 8; Table~\ref{tab:t3dalpha}).
+By workload, familiar (training) templates gain (bank 0.789 to 0.826--0.832; measured 0.791 to 0.847--0.873) while math loses (0.881 to 0.864--0.873) and shifted templates do not gain (measured 0.806 to 0.776--0.791; Figure~\ref{fig:t3distill}b, Table~\ref{tab:t3examples}); math is 76\% of bank tokens, so nothing survives pooling, the workload sensitivity behind online adaptation \cite{liu2024osd}.
+On-policy is slightly worse than off-policy on the teacher bank ($-0.0041$ [$-0.0064$, $-0.0020$] and $-0.0042$ [$-0.0059$, $-0.0024$]) and not better on its own rollouts ($-0.0007$ [$-0.0026$, $+0.0013$], $-0.0037$ [$-0.0057$, $-0.0018$]; Table~\ref{tab:t3onoff}), gaps comparable to the 0.0040 seed spread within each method.
+As standalone models the students lose math accuracy (38.3\% to 13.3--25.0\%, three of four intervals below zero; Figure~\ref{fig:t3distill}c) with format compliance down from 48.3\% to 5.0--16.7\% (Table~\ref{tab:t3standalone}); untested, a likely cause is that 126--139 of 166--167 math training responses per run stop at the 192-token cap, so final-answer markers are rare.
+The training loss is not a held-out curve and does not fall: math updates average 0.103--0.145 over the first ten and 0.125--0.259 over the last ten (Figure~\ref{fig:t3distill}a).
+
+\paragraph{Cost.}
+Off-policy runs cost 1{,}732--1{,}736\,s including merging (87--88\% building the teacher pool at 26.2--26.5 tokens/s); on-policy runs 2{,}173--2{,}174\,s, as the student generates 20.4 tokens/s through the unmerged PEFT wrapper; scoring and optimization take 196--197\,s (Table~\ref{tab:t3cost}).
+That wrapper makes a draft forward 1.51$\times$ slower than the merged copy (48.0 vs.\ 31.9\,ms), adding 0.478\,s [0.296, 0.677] per request at $\gamma{=}2$.
+Every draft is slower than target-only (by 0.096--0.393\,s per request), so no training cost is recovered; against the original draft only on-6305 at $\gamma{=}2$ saves 0.011\,s, needing 201{,}775 requests to repay 2{,}174\,s.
+At $c>0.8$ the lever on this hardware is a much cheaper draft step, not a closer draft.

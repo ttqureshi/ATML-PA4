@@ -1,0 +1,109 @@
+\section{Task 2: Exact attention, associative recall, and KV-cache compression}\label{sec:t2}
+
+Part A compares exact causal-attention implementations, Part B trains small models on multi-query associative recall (MQAR) \cite{arora2024zoology} with different attention operators, and Part C compresses the KV cache of Qwen2.5-1.5B-Instruct \cite{qwen25} at one byte budget.
+All GPU runs used one Tesla T4 with PyTorch \cite{pytorch} and Transformers \cite{transformers}; \texttt{scripts/task2\_figures.py} regenerates every number from the saved results.
+
+\subsection{Setup and methods}
+
+\paragraph{Exact attention.}
+With $s_{ij}=q_i^\top k_j/\sqrt{d_h}$, causal attention is $o_i=\sum_{j\le i}\mathrm{softmax}_j(s_{ij})v_j$; the dense operator builds the masked $L\times L$ score matrix.
+The tiled operator keeps a running maximum $m$, normalizer $\ell$ and output $o$ per query and, for each 128-key tile $\mathcal{B}$, updates \cite{milakov2018online,dao2022flashattention}
+\begin{equation}
+m'=\max\big(m,\textstyle\max_{j\in\mathcal{B}}s_{ij}\big),\quad
+\ell'=e^{m-m'}\ell+\sum_{j\in\mathcal{B}}e^{s_{ij}-m'},\quad
+o'=e^{m-m'}o+\sum_{j\in\mathcal{B}}e^{s_{ij}-m'}v_j ,
+\label{eq:t2online}
+\end{equation}
+returning $o/\ell$; the factor $e^{m-m'}$ rescales old terms when a larger score appears, so the result is exact.
+It is a Python loop whose autograd backward stores every tile, not a FlashAttention kernel; the third operator is PyTorch SDPA.
+Inputs are synthetic ($B{=}2$, $H{=}4$, $d_h{=}64$, $L{=}256$--$8192$, FP16/FP32), compared with a dense FP32 reference, and timed over 10 warmed-up, synchronized repetitions.
+
+\paragraph{Associative recall.}
+Each $T{=}256$ sequence starts with $K\in\{4,8,16\}$ key--value pairs; $K$ later queries are classified as the bound value (loss only at query positions), with near (source--query distance $<64$), far ($128$--$250$) and mixed regimes from the supplied generator and frozen splits \cite{pa4data}.
+All models have two pre-norm blocks, width 128, four 32-dimensional heads and a 512-wide MLP, trained with AdamW (peak LR $8\times10^{-4}$, batch 32, 4{,}500 updates, linear decay to 15\%, clip 1.0) for seeds 6304--6306; only attention changes.
+The window model sees $W{=}64$ previous positions, so two layers reach $2(W-1)=126$ tokens and far queries are unreachable by construction \cite{beltagy2020longformer}.
+Local/dilated gives two heads that window and two the offsets $\{0,4,\dots,252\}$; both use dense boolean masks.
+Linear attention \cite{katharopoulos2020linear} ($g_t\equiv1$) and the B3 forget gate \cite{yang2024gla} use $\phi(x)=\mathrm{ELU}(x)+1$ and
+\begin{equation}
+S_t=g_tS_{t-1}+\phi(k_t)v_t^\top,\quad z_t=g_tz_{t-1}+\phi(k_t),\quad y_t=\frac{S_t^\top\phi(q_t)}{z_t^\top\phi(q_t)+\varepsilon},\quad g_t=\sigma\big(w_h^\top\phi(q_t)+b_h\big),
+\label{eq:t2linear}
+\end{equation}
+so all $K$ pairs share one $32\times32$ state per head.
+The gate starts at $w_h=0$, $b_h=2$ ($g\approx0.88$), adds 264 parameters to 460{,}032 (0.057\%) and keeps the state at 16{,}896 FP32 bytes per layer.
+Before any test result we predicted it would raise far accuracy over ungated linear attention at $K{=}16$ (mixed) and keep near accuracy close.
+
+\paragraph{KV cache.}
+Qwen2.5-1.5B-Instruct runs in FP16 ($n_\ell{=}28$, $H_{kv}{=}2$, $d_h{=}128$) on 180 supplied prompts: target length 2{,}048/4{,}096 $\times$ evidence at start/middle/end $\times$ 0/2/8 distractors, 10 per cell (encoded contexts 2{,}605--2{,}649 and 5{,}193--5{,}243 tokens, plus a 33--34-token question).
+Decoding is greedy (8 tokens). A 64-value group $x$ is quantized to $b$ bits, and the budget $M_4(L)$ is the INT4 channel-K/token-V size of the $L$ context tokens:
+\begin{equation}
+\begin{gathered}
+\hat x_i=\alpha c_i+\beta,\quad c_i=\mathrm{clip}\Big(\mathrm{round}\tfrac{x_i-\beta}{\alpha},\,0,\,2^b{-}1\Big),\quad \beta=\min_i x_i,\quad \alpha=\tfrac{\max_i x_i-\beta}{2^b-1},\\
+M_b(L)=2n_\ell H_{kv}d_h\Big[\big\lfloor L/64\big\rfloor\big(8b+4\big)+2\,(L\bmod64)\Big],\qquad M_{16}(L)=4n_\ell H_{kv}d_hL .
+\end{gathered}
+\label{eq:t2quant}
+\end{equation}
+$\alpha,\beta$ are FP16 ($\beta$ is the zero point), the last $L\bmod64$ tokens stay FP16, and channel-wise (token-wise) groups span 64 tokens (channels).
+Evicting to $n$ FP16 positions per layer costs $E(n)=4n_\ell H_{kv}d_hn+4n_\ell n$ bytes (with int32 indices); we keep the largest $n$ with $E(n)\le M_4(L)$.
+Both eviction rules keep 8 sinks \cite{xiao2024streaming} and 64 recent tokens; sink+recent adds older recent tokens, question-aware adds the positions with most FP32 attention from the question queries to the rotary-positioned keys \cite{su2024roformer}, averaged over heads and chosen per layer (a simplified SnapKV-style rule \cite{li2024snapkv}).
+The INT4 layouts are token-wise K and V, and channel-wise K with token-wise V \cite{liu2024kivi}.
+The hybrid keeps sinks, recent and question-ranked tokens in FP16 and the rest as whole INT2 groups (channel K, token V), costing $4n_\ell H_{kv}d_hf+M_2(q)+4n_\ell(f+q)$ for $f$ FP16 and $q$ INT2 positions, with $f$ as large as fits.
+The script checks every method's bytes against these formulas; question and generated tokens stay FP16 for all methods (1.12--1.15\,MiB, separate).
+
+\subsection{Results and analysis}
+
+\input{sections/task2_tables}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{t2_attention.pdf}
+\caption{(a,b) Part A forward+backward time (mean$\pm$sd, $n{=}10$) and peak allocated memory. (c) Forward-only sweep of the MQAR model, $B{=}1$, fixed random tokens, 3 repetitions at $T\le1024$ and 1 at $T\ge4096$.}
+\label{fig:t2attn}
+\end{figure}
+
+\paragraph{Exact attention.}
+The three operators agree (Table~\ref{tab:t2attn}): in FP32, tiled and SDPA outputs are within $7.2\times10^{-7}$ of the reference for $L\le4096$ and gradients within $2.8\times10^{-5}$, and in FP16 all three, dense included, sit about $10^{-3}$ away, which is FP16 rounding.
+SDPA always dispatched its memory-efficient backend and at $L{=}4096$ (FP16) runs forward+backward 29 times faster than dense with one thirtieth of its peak memory (Figure~\ref{fig:t2attn}a,b).
+Our tiled forward needs only 143\,MiB there, but its autograd backward stores every tile (1{,}555\,MiB; 5{,}769\,MiB at $L{=}8192$), so its cost reflects the Python implementation, not Eq.~\eqref{eq:t2online}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{t2_mqar.pdf}
+\caption{MQAR. (a--c) Development accuracy by training $K$: seed mean, band = min--max; dense $K{=}16$ mixed per seed. (d) Final-test accuracy by source--query distance, mean of 3 seeds, each model at its training $K$.}
+\label{fig:t2mqar}
+\end{figure}
+
+\paragraph{Associative recall.}
+Dense attention reaches 100.0\% in every regime at $K{=}4$ and $8$ (Table~\ref{tab:t2mqar}).
+At $K{=}16$ mixed only seed 6305 learns, jumping from 6.8\% development accuracy at update 3{,}000 to 100\% at 4{,}500 (Figure~\ref{fig:t2mqar}c); seeds 6304 and 6306 finish at 6.3\% and 6.5\% with losses 2.96 and 2.89, near $\ln16=2.77$, so they know which values occur but not which belongs to which key.
+Trained on near data, the same model gets 100.0\% near and $99.8\pm0.2$\% far at $K{=}16$, so the mixed failure is optimization within 4{,}500 updates, not capacity; $37.6\pm54.0$\% means one success in three.
+Near-trained window models are perfect on near queries but score 1.5--1.6\% far, the $1/64$ label rate, because no pair lies inside their 126-token field (Figure~\ref{fig:t2mqar}d); this is the architectural limit, not a training failure.
+Trained on mixed data at $K{=}16$ it does not even learn its reachable near queries ($7.3\pm0.1$\%).
+The local/dilated model reaches every source but stays at the $1/K$ level ($27.9\pm2.7$\% near at $K{=}4$, $6.7\pm0.2$\% at $K{=}16$).
+Linear attention falls with load, $46.8\pm26.2$\% at $K{=}4$ (seeds 29.3/32.4/76.8\%), 12.8\% at $K{=}8$ and 6.3\% at $K{=}16$, with losses near $\ln K$ and near and far within 1 percentage point (pp) at every $K$.
+Its limit is the number of pairs superimposed in Eq.~\eqref{eq:t2linear}, not distance, as in \cite{arora2024zoology}, though dense attention's own $K{=}16$ failures blur capacity and optimization at that load.
+The B3 prediction was not supported: gated attention scores $6.1\pm0.2$\% far and $6.5\pm0.1$\% near against $6.2\pm0.1$\% and $6.3\pm0.2$\% ungated (per-seed far differences $+0.02$, $-0.23$, $-0.15$\,pp).
+Neither model learned retrieval, so the gate had nothing to protect, and it slowed training (all seeds near $1/64$ for 2{,}000 updates; final loss 3.55 vs.\ 2.85).
+
+\paragraph{Theoretical versus measured cost.}
+At $T{=}256$ a layer scores 131{,}584 query--key pairs dense, 57{,}472 windowed and 45{,}376 local/dilated, but with dense masks all three do the full computation: at $T{=}8192$ the window model takes 361\,ms against 357\,ms dense with the same 7{,}530\,MiB peak (Figure~\ref{fig:t2attn}c).
+Linear attention scales linearly (21\,ms at $T{=}8192$), but its parallel form stores a 4{,}194{,}304-byte prefix tensor per sequence at $T{=}256$ instead of the 16{,}896-byte state, and the gated Python scan takes 4.6\,s.
+
+\paragraph{KV fidelity at the matched budget.}
+FP16 answers all 180 prompts (10/10 per cell).
+$M_4(L)$ is 28.7\% of the FP16 cache (28.1--29.8\%): eviction keeps 735--776 positions at 2k and 1{,}461--1{,}511 at 4k, and the hybrid holds 320--380 or 713--763 in FP16 and the rest in INT2 (27.5\%, since INT2 comes in whole groups).
+Sink+recent answers 33.3\% ($-66.7$\,pp, CI $[-73.3,-59.4]$, Table~\ref{tab:t2kv}): 100\% with evidence at the end and 0\% elsewhere, at both lengths and all distractor counts, matching its evidence retention of 1 or 0.
+Question-aware eviction keeps 95.5\% of evidence tokens (minimum 86.9\%) and matches FP16 on every prompt.
+For quantization the key layout decides: token-wise INT4 fails every prompt (NLL 4.26 nats per answer token), channel-wise INT4 answers all with NLL 0.0010, as FP16 does; value error is 0.083 in both, but key error drops from 0.578 to 0.068, consistent with a few large key channels stretching every per-token range \cite{liu2024kivi}.
+The hybrid answers 178/180 ($-1.1$\,pp, CI $[-2.8,0.0]$), missing two 2k middle-evidence prompts where only 84\% and 72\% of evidence stayed FP16.
+Likelihood shows what exact match hides: hybrid NLL averages 0.0075 (paired difference from FP16 $+0.0065$, CI $[+0.0001,+0.0158]$) with median 0.0006, and teacher-forced KL ranks question-aware ($7.8\times10^{-5}$) $<$ channel INT4 ($2.5\times10^{-4}$) $<$ hybrid ($6.5\times10^{-3}$).
+
+\paragraph{Systems cost.}
+Compression follows a full FP16 prefill (2.85\,s mean), so peak allocated memory is 6.52\,GiB for every method; question scoring adds 0.147\,s.
+Eviction then holds 31.5\,MiB of KV on the GPU, but quantized caches are dequantized to FP16 for SDPA and hold 108.2\,MiB, like FP16.
+In the pack benchmark (10 warmed-up repetitions) batch 1 at $L{=}2048$ packs in 599\,ms and unpacks in 605\,ms, and a decode step with unpacking takes 608\,ms against 0.53\,ms; our packer loops on the CPU and unpacks every layer, so the 3.5$\times$ byte reduction holds for storage, not for live memory or speed.
+
+\paragraph{Deviations.}
+The B1 test-time control ($W{=}64$ imposed on a trained dense model) was implemented but never run.
+Other tile sizes, the causality and edge-case rows and the Qwen split-versus-full logit check exist only as CPU unit tests, and gradients were compared on FP32 copies, so FP16 gradient error is unmeasured.
+The question is prefilled with the full context before compression; sink+recent keeps those positions yet fails on start and middle evidence, so they do not carry the answer alone.
+The pack benchmark's reference decode used FP32 tensors; selection masks were not saved, so aligned qualitative generations are missing.

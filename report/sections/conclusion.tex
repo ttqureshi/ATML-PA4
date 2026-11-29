@@ -1,0 +1,7 @@
+\section{Conclusion}\label{sec:conclusion}
+
+The clearest gains came from using the right statistic for each tensor: activation-weighted scores for pruning, activation-aware scaling for INT4 weights, per-channel ranges for keys, and the question itself for choosing which cache positions to keep.
+Our attempts to add adaptivity on top of these baselines did not pay off at the tested budgets: non-uniform sparsity and knapsack bit allocation lowered calibration error but not held-out loss, and the first mixed-precision rule failed outright, so calibration error alone was a poor proxy for test quality.
+In the attention experiments, restricted operators failed where their structure predicts (receptive field for windows, superposition for linear attention), and dense masks or unfused kernels erased their theoretical savings in practice.
+For speculative decoding, exactness and high acceptance were not enough: on a T4 a 0.5B draft costs over 0.8 of a 1.5B target step, which limits the analytical speedup to 1.12--1.18 even at perfect acceptance; measured throughput stayed below target-only decoding, and distillation did not close a gap that is set by cost rather than agreement.
+The main limitations are a single GPU type, dense FP16 execution of all compressed weights (so storage savings are not runtime savings), one seed for the compression and KV experiments, and the deviations listed in each task.
